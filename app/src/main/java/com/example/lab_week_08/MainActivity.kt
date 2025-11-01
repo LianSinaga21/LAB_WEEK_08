@@ -1,8 +1,7 @@
 package com.example.lab_week_08
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -10,8 +9,6 @@ import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -22,17 +19,22 @@ import com.example.lab_week_08.worker.SecondWorker
 class MainActivity : AppCompatActivity() {
 
     private lateinit var workManager: WorkManager
-    private val REQUEST_CODE_NOTIF = 100  // kode permintaan izin
+    private val REQUEST_CODE_NOTIF = 100
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
 
-        // Minta izin notifikasi jika perlu (Android 13+)
-        askNotificationPermission()
+        // ✅ Request permission for notifications (Android 13+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+        }
 
-        // UI Insets
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
@@ -72,26 +74,10 @@ class MainActivity : AppCompatActivity() {
             .observe(this) { info ->
                 if (info.state.isFinished) {
                     showResult("Second process is done")
-                    showSimpleNotification("Worker Completed", "Second process is done successfully!")
+                    // ✅ Start the Foreground Service when SecondWorker finishes
+                    launchNotificationService()
                 }
             }
-    }
-
-    // ✅ Fungsi minta izin notifikasi (khusus Android 13+)
-    private fun askNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    REQUEST_CODE_NOTIF
-                )
-            }
-        }
     }
 
     private fun getIdInputData(idKey: String, idValue: String) =
@@ -101,46 +87,22 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun showSimpleNotification(title: String, message: String) {
-        val channelId = "worker_notification_channel"
-        val notificationId = 1001
-
-        // 🔒 Cek izin sebelum tampilkan notifikasi
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            Toast.makeText(this, "Notification permission not granted", Toast.LENGTH_SHORT).show()
-            return
+    // ✅ Launch the NotificationService
+    private fun launchNotificationService() {
+        // Observe the service process completion
+        NotificationService.trackingCompletion.observe(this) { Id ->
+            showResult("Process for Notification Channel ID $Id is done!")
         }
 
-        // Buat channel (Android 8+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Worker Notifications",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Notifications for completed background workers"
-            }
-            val notificationManager: NotificationManager =
-                getSystemService(NotificationManager::class.java)
-            notificationManager.createNotificationChannel(channel)
+        // Create intent and start the Foreground Service
+        val serviceIntent = Intent(this, NotificationService::class.java).apply {
+            putExtra(EXTRA_ID, "001")
         }
 
-        // Bangun notifikasi
-        val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
+        ContextCompat.startForegroundService(this, serviceIntent)
+    }
 
-        // Tampilkan notifikasi
-        with(NotificationManagerCompat.from(this)) {
-            notify(notificationId, builder.build())
-        }
+    companion object {
+        const val EXTRA_ID = "Id"
     }
 }
